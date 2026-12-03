@@ -285,12 +285,45 @@ select {
   padding:18px 24px;
 }
 .table-header {
+  align-items:center;
   background:#f8fafb;
   border-block:1px solid #e5ecef;
   color:#677b83;
-  font-size:.7rem;
-  font-weight:700;
-  letter-spacing:.08em;
+  font-size:.75rem;
+  font-weight:500;
+}
+.column-heading {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  min-width:0;
+}
+.column-flag {
+  display:grid;
+  place-items:center;
+  flex-shrink:0;
+  width:40px;
+  height:40px;
+  border:1px solid #e0e9e7;
+  border-radius:12px;
+  background:#fff;
+  font-size:1.25rem;
+}
+.column-heading-copy {
+  min-width:0;
+}
+.column-heading-copy strong {
+  display:block;
+  color:#172e34;
+  font-size:.9rem;
+  font-weight:650;
+}
+.column-heading-copy>span {
+  display:block;
+  margin-top:1px;
+}
+.column-actions-heading {
+  text-align:right;
 }
 .phrase-list {
   list-style:none;
