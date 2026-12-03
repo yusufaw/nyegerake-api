@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { rateLimit } = require('express-rate-limit');
 const { verifyPassword, safeEqual } = require('../lib/auth');
-const { PAIRS, InputError, getPair, validatePhrase, parseBulk } = require('../lib/phrases');
+const { FLAGS, PAIRS, InputError, getPair, validatePhrase, parseBulk } = require('../lib/phrases');
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const saveSession = req => new Promise((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
 const regenerate = req => new Promise((resolve, reject) => req.session.regenerate(error => error ? reject(error) : resolve()));
@@ -21,6 +21,7 @@ module.exports = function createAdminRouter({ service, auth, loginLimit }) {
     res.locals.csrf = req.session.csrf;
     res.locals.authenticated = req.session.admin === auth.username;
     res.locals.pairs = PAIRS;
+    res.locals.flags = FLAGS;
     next();
   });
   router.use((req, res, next) => {
