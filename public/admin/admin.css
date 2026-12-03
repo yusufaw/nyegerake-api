@@ -280,7 +280,7 @@ select {
 }
 .table-header,.phrase-row {
   display:grid;
-  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 110px;
+  grid-template-columns:minmax(0,1fr) minmax(0,1fr) 200px;
   gap:24px;
   padding:18px 24px;
 }
@@ -311,9 +311,35 @@ select {
 }
 .row-actions {
   display:flex;
-  gap:13px;
+  gap:10px;
   align-items:center;
   justify-content:flex-end;
+}
+.row-actions .button {
+  min-width:88px;
+  font-size:.9rem;
+  white-space:nowrap;
+}
+.row-actions svg {
+  flex-shrink:0;
+}
+.row-edit {
+  color:#fff;
+  background:#106c60;
+  border-color:#106c60;
+}
+.row-edit:hover {
+  background:#0a594f;
+  border-color:#0a594f;
+}
+.row-delete {
+  color:#982b3b;
+  background:#fff1f2;
+  border-color:#dc9da6;
+}
+.row-delete:hover {
+  background:#ffe2e6;
+  border-color:#c57a85;
 }
 .text-link {
   font-size:.87rem;
@@ -662,8 +688,13 @@ blockquote span {
   }
   .row-actions {
     justify-content:flex-start;
-    gap:24px;
-    padding-top:2px;
+    padding-top:14px;
+    margin-top:4px;
+    border-top:1px solid #edf1f3;
+  }
+  .row-actions .button {
+    flex:1;
+    min-height:48px;
   }
   .pagination {
     padding:16px;
