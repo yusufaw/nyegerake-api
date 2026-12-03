@@ -1,21 +1,19 @@
-# BotFather Commands
+# BotFather commands
 
-## How to register
+Create separate bots through Telegram’s @BotFather for English → Indonesian,
+Dutch → English, and German → English. Configure the resulting tokens in `.env`
+using `MBOT_TOKEN`, `DUTCH_BOT_TOKEN`, and `GERMAN_BOT_TOKEN` respectively.
 
-1. Open a chat with [@BotFather](https://t.me/BotFather).
-2. Send `/setcommands`.
-3. Select this bot from the list.
-4. Send the block below as a single message.
+For each bot, send `/setcommands` to @BotFather, select that bot, then paste:
 
-## Command list
-
-```
-quiz - Get a random phrase quiz (multiple choice, EN<->ID)
-fillblank - Fill in the missing word from a random phrase
-add - Add a new phrase (admin only)
-bulk - Add multiple phrases at once, one per line (admin only)
+```text
+start - Show the language and available commands
+quiz - Practise translations in both directions
+fillblank - Find the missing word in a phrase
+add - Add a phrase (admin only)
+bulk - Add multiple phrases (admin only)
 ```
 
----
-
-This document provides instructions for registering bot commands with Telegram's BotFather. The bot is an Indonesian-phrase learning service ("nyegerake") featuring two quiz modes for practicing phrase meanings and two admin-only commands for managing the phrase bank.
+Each bot uses its configured language pair for quizzes and writes. Set
+`ADMIN_SENDER_ID` to your Telegram user ID to enable `/add` and `/bulk`.
+Use separate development bot tokens when testing locally.

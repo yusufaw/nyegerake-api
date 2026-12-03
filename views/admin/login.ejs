@@ -1,0 +1,15 @@
+<%- include('partials/head') %>
+<main id="main" class="login-layout">
+  <section class="login-story"><span class="eyebrow">YOUR LANGUAGE LIBRARY</span><h1>Good words.<br>Great practice.</h1><p>A small home for the phrases that bring languages to life.</p><div class="word-stack" aria-hidden="true"><div><span>NL</span> Goedemorgen <small>Good morning</small></div><div><span>DE</span> Einen schönen Tag <small>Have a nice day</small></div><div><span>EN</span> One step at a time <small>Selangkah demi selangkah</small></div></div></section>
+  <section class="panel login-panel"><span class="eyebrow">WELCOME BACK</span><h2>Sign in to your studio</h2><p class="muted">Manage your phrases, all in one place.</p>
+    <% if (error) { %><div role="alert" class="notice error"><%= error %></div><% } %>
+    <form action="/admin/login" method="post" class="stack">
+      <input type="hidden" name="_csrf" value="<%= csrf %>">
+      <label>Username<input name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="100" required value="<%= username %>"></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+      <button class="button primary full" type="submit">Sign in</button>
+    </form>
+    <p class="login-note">Your private space to keep learning growing.</p>
+  </section>
+</main>
+<%- include('partials/foot') %>

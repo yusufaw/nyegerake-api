@@ -1,0 +1,21 @@
+<%- include('partials/head') %>
+<main id="main" class="container narrow">
+  <a class="back-link" href="/admin?pair=<%= pair.id %>">Back to phrase library</a>
+  <div class="page-heading"><div><span class="eyebrow">GROW YOUR COLLECTION</span><h1><%= title %><span class="title-dot">.</span></h1><p class="muted"><%= pair.label %> · Up to 100 phrases at a time.</p></div></div>
+  <% if (!preview) { %><form method="get" action="/admin/bulk" class="pair-picker"><label for="pair">Language pair</label><div class="inline-controls"><select id="pair" name="pair" data-auto-submit><% pairs.forEach(item => { %><option value="<%= item.id %>" <%= item.id === pair.id ? 'selected' : '' %>><%= item.label %></option><% }) %></select><button type="submit" class="button secondary" data-js-hide>Choose</button></div></form><% } %>
+  <section class="panel form-panel">
+    <% if (error) { %><div role="alert" class="notice error"><%= error %></div><% } %>
+    <% if (preview) { %>
+      <div class="notice success"><%= preview.length %> phrases ready to add. Review them before saving.</div>
+      <ol class="preview-list"><% preview.forEach(entry => { %><li><strong lang="<%= pair.phraseLanguage %>"><%= entry.phrase %></strong><span lang="<%= pair.meaningLanguage %>"><%= entry.meaning %></span></li><% }) %></ol>
+      <form method="post" action="/admin/bulk/save" class="stack"><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="pair" value="<%= pair.id %>"><input type="hidden" name="text" value="<%= text %>"><div class="form-actions"><button type="submit" class="button primary">Save <%= preview.length %> phrases</button><button type="submit" formaction="/admin/bulk/preview" name="edit" value="1" class="button secondary">Edit text</button></div></form>
+    <% } else { %>
+      <form method="post" action="/admin/bulk/preview" class="stack" data-entry-form><input type="hidden" name="_csrf" value="<%= csrf %>"><input type="hidden" name="pair" value="<%= pair.id %>">
+        <label for="bulk-text">Your phrases</label><p class="field-help" id="bulk-help">One entry per line. Separate the phrase and meaning with a space, a hyphen, and a space: <strong>Phrase - Meaning</strong>.</p>
+        <textarea id="bulk-text" name="text" rows="11" required aria-describedby="bulk-help" placeholder="<%= pair.id === 'nl-en' ? 'Goedemorgen - Good morning\nDank je wel - Thank you' : pair.id === 'de-en' ? 'Guten Morgen - Good morning\nVielen Dank - Thank you' : 'Good morning - Selamat pagi\nThank you - Terima kasih' %>"><%= text %></textarea>
+        <div class="form-actions"><button class="button primary" type="submit">Preview phrases</button><a class="button quiet" href="/admin?pair=<%= pair.id %>">Cancel</a></div>
+      </form>
+    <% } %>
+  </section>
+</main>
+<%- include('partials/foot') %>

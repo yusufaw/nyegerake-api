@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title><%= title %> · Nyegerake</title>
+  <link rel="icon" href="/admin/assets/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/assets/admin.css">
+  <script src="/admin/assets/admin.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <a class="brand" href="/admin"><img src="/admin/assets/mark.svg" width="36" height="36" alt=""><span>nyegerake<span class="brand-note">PHRASE STUDIO</span></span></a>
+  <% if (authenticated) { %>
+    <form action="/admin/logout" method="post"><input type="hidden" name="_csrf" value="<%= csrf %>"><button class="button quiet compact" type="submit">Sign out</button></form>
+  <% } else { %><span class="private-label">PRIVATE ADMIN</span><% } %>
+</header>
