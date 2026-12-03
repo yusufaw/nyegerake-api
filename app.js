@@ -14,6 +14,7 @@ function createApp({ service = defaultService, auth = null, sessionStore, produc
   app.use(helmet({ strictTransportSecurity: production ? undefined : false, contentSecurityPolicy: { directives: { 'upgrade-insecure-requests': production ? [] : null } } }));
   app.use('/admin/assets', express.static(path.join(__dirname, 'public/admin'), { maxAge: '1h' }));
   app.get('/', (req, res) => res.type('text').send('nyegerake service is running'));
+  app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'public/privacy.html')));
   app.get('/today', async (req, res, next) => {
     try {
       const [row] = await service.getOneSentence('en-id');

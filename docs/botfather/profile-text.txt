@@ -1,0 +1,30 @@
+ABOUT — /setabouttext
+
+Practise English, Dutch and German with quick quizzes. Choose your language and learn one phrase at a time.
+
+DESCRIPTION — /setdescription
+
+A little practice. A world of words. 🌍
+
+Build your vocabulary with phrase quizzes:
+🇬🇧 English ↔ 🇮🇩 Indonesian
+🇳🇱 Dutch ↔ 🇬🇧 English
+🇩🇪 German ↔ 🇬🇧 English
+
+🧠 /quiz — Choose the correct translation
+✏️ /fillblank — Find the missing word
+🌍 /language — Switch languages anytime
+
+Your language choice is remembered.
+Tap Start to begin!
+
+DESCRIPTION PICTURE
+
+description-picture.png — 640 × 360 PNG.
+Upload using BotFather's Edit Description Picture option.
+
+PRIVACY POLICY
+
+After deploying the service, use its public HTTPS URL followed by /privacy.
+The page is implemented in public/privacy.html and is publicly accessible
+without an admin login. The privacy contact is https://t.me/ucup_aw.

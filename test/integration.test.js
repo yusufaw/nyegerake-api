@@ -50,6 +50,9 @@ test('password hashing rejects weak passwords and verifies credentials', async (
 test('root and legacy API stay compatible; admin can be disabled', async () => {
   const app = createApp();
   await request(app).get('/').expect(200, 'nyegerake service is running');
+  const privacy = await request(app).get('/privacy').expect(200).expect('Content-Type', /html/);
+  assert.match(privacy.text, /https:\/\/t.me\/ucup_aw/);
+  assert.equal(privacy.headers['set-cookie'], undefined);
   await request(app).get('/admin').expect(503);
   await request(app).get('/today').expect(404);
   await Model.collection.insertOne({ phrase: 'Good morning', indonesian: 'Selamat pagi' });
