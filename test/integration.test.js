@@ -176,21 +176,13 @@ function context(text, from = 42) {
   return { chat: { id: 10 }, from: { id: from }, message: { text }, replies, edited, answered,
     async reply(text, options) { replies.push({ text, options }); }, async editMessageText(text) { edited.push(text); }, async answerCbQuery(text) { answered.push(text); } };
 }
-test('only the main bot token is used, and writes require admin', async () => {
+test('only the main bot token is used', async () => {
   assert.equal(botSettings({ BOTS_ENABLED: 'false', MBOT_TOKEN: 'token' }), null);
   assert.equal(botSettings({ DUTCH_BOT_TOKEN: 'unused' }), null);
   const config = botSettings({ MBOT_TOKEN: 'main', DUTCH_BOT_TOKEN: 'unused', GERMAN_BOT_TOKEN: 'unused' });
   assert.equal(config.token, 'main');
   assert.equal(config.scheduledPair, 'en-id');
   assert.throws(() => botSettings({ MBOT_TOKEN: 'main', SCHEDULED_LANGUAGE: 'invalid' }));
-  await preferences.setLanguage(42, 'nl-en');
-  const fake = fakeBot(); createBot({ token: 'test', adminId: '42' }, { bot: fake.bot });
-  const denied = context('/bulk\nHoi - Hi', 99); await fake.commands.get('bulk')(denied);
-  assert.equal(await Model.countDocuments(), 0); assert.match(denied.replies[0].text, /Only the admin/);
-  await fake.commands.get('add')(context('/add@development_bot Hoi - Hi'));
-  assert.equal(await Model.countDocuments({ phraseLanguage: 'nl' }), 1);
-  const bulk = context('/bulk\nDank je - Thank you\nTot ziens - Goodbye'); await fake.commands.get('bulk')(bulk);
-  assert.match(bulk.replies[0].text, /2 phrases added/);
 });
 test('quiz callbacks are short, language-scoped, checked and consumed once', async t => {
   t.mock.method(Math, 'random', () => 0.8);
@@ -352,14 +344,21 @@ test('switching languages cancels only that learner’s unfinished questions', a
   const restartedBlank = context('/fillblank', 42); await fake.commands.get('fillblank')(restartedBlank);
   assert.match(restartedBlank.replies[0].text, /missing German word/);
 });
-test('admin writes use the selected language, including after switching', async () => {
-  const fake = fakeBot(); createBot({ token: 'test', adminId: '42' }, { bot: fake.bot });
-  await chooseLanguage(fake, 42, 'nl-en');
-  await fake.commands.get('add')(context('/add Hoi - Hi'));
-  await chooseLanguage(fake, 42, 'de-en');
-  await fake.commands.get('bulk')(context('/bulk\nHallo - Hello\nDanke - Thank you'));
-  assert.equal(await Model.countDocuments({ phraseLanguage: 'nl' }), 1);
-  assert.equal(await Model.countDocuments({ phraseLanguage: 'de' }), 2);
+test('removed phrase-entry commands cannot write through Telegram', async () => {
+  const { bot } = createBot({ token: '123:test' });
+  bot.botInfo = { id: 1, is_bot: true, first_name: 'Test', username: 'development_bot' };
+  const texts = ['/add Hoi - Hi', '/add@development_bot Hallo - Hello', '/bulk\nHallo - Hello\nDanke - Thank you', '/bulk@development_bot\nHoi - Hi'];
+  for (const [index, text] of texts.entries()) {
+    await bot.handleUpdate({
+      update_id: index + 1,
+      message: {
+        message_id: index + 1, date: Math.floor(Date.now() / 1000),
+        chat: { id: 42, type: 'private' }, from: { id: 42, is_bot: false, first_name: 'Learner' },
+        text, entities: [{ offset: 0, length: text.split(/\s/u)[0].length, type: 'bot_command' }]
+      }
+    });
+  }
+  assert.equal(await Model.countDocuments(), 0);
 });
 test('scheduled private quizzes use saved preferences and group quizzes use the configured pair', async t => {
   t.mock.method(Math, 'random', () => 0.2);

@@ -136,12 +136,10 @@ Commands:
 - `/fillblank`: find the missing word, with meaning as a hint. Incorrect attempts
   can be retried; the learner can reveal the answer. Pending answers are scoped
   to the learner and chat. Word selection supports all three source languages.
-- `/add Phrase - Meaning`: add one phrase to the admin's selected language pair
-  (admin only).
-- `/bulk` followed by `Phrase - Meaning` lines: add several phrases to the admin's
-  selected pair (admin only).
-
-Set `ADMIN_SENDER_ID` to the Telegram user ID allowed to write through the bot.
+Phrase entry and bulk imports are available exclusively in the web admin at
+`/admin`. The bot provides language selection and quizzes. `ADMIN_SENDER_ID` is
+no longer used. If the bot's Telegram command menu still lists the old entry
+commands, replace it with the list in [BotFather setup](docs/botfather-commands.md).
 
 Scheduled sends use `SCHEDULED_CHAT_ID`, `QUIZ_SCHEDULE` (default `0 21 * * *`),
 and `QUIZ_TIMEZONE` (default `Asia/Jakarta`). A missing chat ID disables scheduled

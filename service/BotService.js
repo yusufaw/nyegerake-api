@@ -3,7 +3,7 @@ const { Telegraf } = require('telegraf');
 const crypto = require('node:crypto');
 const defaultService = require('./SentencesService');
 const defaultPreferences = require('./BotPreferenceService');
-const { PAIRS, getPair, validatePhrase, parseBulk, InputError } = require('../lib/phrases');
+const { PAIRS, getPair } = require('../lib/phrases');
 const { shuffle } = require('../utils/ArrayUtils');
 const compliments = require('../compliments.json');
 const STOPWORDS = {
@@ -40,14 +40,6 @@ function createBot(config, { service = defaultService, preferences = defaultPref
     return row;
   }
   const revealOptions = token => ({ reply_markup: { inline_keyboard: [[{ text: 'Reveal answer', callback_data: `blank:${token}` }]] } });
-  const isAdmin = ctx => config.adminId && String(ctx.from.id) === String(config.adminId);
-  const commandBody = ctx => ctx.message.text.replace(/^\S+\s*/u, '');
-  async function writeError(ctx, error) {
-    if (error instanceof InputError) return ctx.reply(error.message);
-    if (error.code === 11000) return ctx.reply('That phrase already exists in this language pair.');
-    console.error('Bot write failed:', error.name);
-    return ctx.reply('Unable to save phrases. Please try again.');
-  }
   async function sendQuiz(chatId, { userId } = {}) {
     // Private scheduled messages follow the recipient's selection. Shared
     // scheduled group quizzes use the configured pair, never another user's.
@@ -56,11 +48,11 @@ function createBot(config, { service = defaultService, preferences = defaultPref
       ? await preferences.getLanguage(ownerId)
       : getPair(config.scheduledPair || 'en-id');
     const [row] = await service.getOneSentence(pair.id);
-    if (!row) return bot.telegram.sendMessage(chatId, 'This language library is empty. Add a few phrases to get started.');
+    if (!row) return bot.telegram.sendMessage(chatId, 'This language library is empty. Phrases can be added through the web admin.');
     const reverse = Math.random() < 0.5;
     const field = reverse ? 'phrase' : 'meaning';
     const alternatives = await service.getSentencesExcept(row, pair.id, field);
-    if (!alternatives.length) return bot.telegram.sendMessage(chatId, 'Add at least two phrases with different meanings to start a multiple-choice quiz. You can try /fillblank now.');
+    if (!alternatives.length) return bot.telegram.sendMessage(chatId, 'This library needs at least two phrases with different meanings for a multiple-choice quiz. You can try /fillblank now.');
     const choices = shuffle([row, ...alternatives]);
     const token = remember(quizzes, { row, pair: pair.id, userId: ownerId === null ? null : String(ownerId), correct: choices.findIndex(choice => String(choice._id) === String(row._id)), chatId });
     try {
@@ -83,29 +75,10 @@ function createBot(config, { service = defaultService, preferences = defaultPref
   bot.command('start', showLanguages);
   bot.command('language', showLanguages);
   bot.command('quiz', ctx => sendQuiz(ctx.chat.id, { userId: ctx.from.id }));
-  bot.command('add', async ctx => {
-    if (!isAdmin(ctx)) return ctx.reply('Only the admin can add phrases.');
-    try {
-      const pair = await preferences.getLanguage(ctx.from.id);
-      const entries = parseBulk(commandBody(ctx), pair.id);
-      if (entries.length !== 1) return ctx.reply('Use /add Phrase - Meaning for one phrase, or /bulk for several.');
-      const row = await service.addNewSentence(validatePhrase(entries[0], pair.id), pair.id);
-      return ctx.reply(`Phrase added.\n\n${sayPhrase(row)}`);
-    } catch (error) { return writeError(ctx, error); }
-  });
-  bot.command('bulk', async ctx => {
-    if (!isAdmin(ctx)) return ctx.reply('Only the admin can add phrases.');
-    try {
-      const pair = await preferences.getLanguage(ctx.from.id);
-      const entries = parseBulk(commandBody(ctx), pair.id);
-      await service.addBulkSentences(entries, pair.id);
-      return ctx.reply(`${entries.length} phrases added to ${pair.label}.`);
-    } catch (error) { return writeError(ctx, error); }
-  });
   bot.command('fillblank', async ctx => {
     const pair = await preferences.getLanguage(ctx.from.id);
     const [row] = await service.getOneSentence(pair.id);
-    if (!row) return ctx.reply('This language library is empty. Add a few phrases to get started.');
+    if (!row) return ctx.reply('This language library is empty. Phrases can be added through the web admin.');
     const key = ownerKey(ctx);
     const previous = latestBlank.get(key);
     if (previous) blanks.delete(previous);
