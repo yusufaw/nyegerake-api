@@ -10,9 +10,9 @@ const { createBot } = require('./service/BotService');
 const Model = require('./model/SentencesModel');
 async function main() {
   const auth = adminSettings();
-  const configs = botSettings();
-  for (const config of configs) {
-    if (!cron.validate(config.cron)) throw new Error(`Invalid quiz schedule for ${config.pair}.`);
+  const config = botSettings();
+  if (config) {
+    if (!cron.validate(config.cron)) throw new Error('Invalid quiz schedule.');
     new Intl.DateTimeFormat('en', { timeZone: config.timezone });
   }
   await connectDatabase();
@@ -22,20 +22,20 @@ async function main() {
   store?.on('error', error => console.error('Session store error:', error.name));
   const app = createApp({ auth, sessionStore: store, production: process.env.NODE_ENV === 'production', trustProxy: process.env.TRUST_PROXY === '1' });
   const server = app.listen(process.env.PORT || 3000, () => console.log(`Service running at http://localhost:${process.env.PORT || 3000}`));
-  const running = configs.map(config => ({ ...createBot(config), config }));
+  const running = config ? createBot(config) : null;
   const jobs = [];
-  for (const entry of running) {
+  if (running) {
     // launch() remains pending while long polling is active; don't await it here.
-    entry.bot.launch().catch(error => console.error(`Bot ${entry.config.pair} could not start:`, error.description || error.name));
-    if (entry.config.chatId) jobs.push(cron.schedule(entry.config.cron, () => entry.sendQuiz(entry.config.chatId).catch(error => console.error(`Scheduled quiz ${entry.config.pair} failed:`, error.name)), { timezone: entry.config.timezone }));
+    running.bot.launch().catch(error => console.error('Bot could not start:', error.description || error.name));
+    if (config.chatId) jobs.push(cron.schedule(config.cron, () => running.sendQuiz(config.chatId).catch(error => console.error('Scheduled quiz failed:', error.name)), { timezone: config.timezone }));
   }
-  console.log(`${running.length} Telegram bot(s) configured. Admin ${auth ? 'enabled at /admin' : 'disabled (credentials not configured)'}.`);
+  console.log(`Telegram bot ${running ? 'enabled' : 'disabled'}. Admin ${auth ? 'enabled at /admin' : 'disabled (credentials not configured)'}.`);
   let stopping = false;
   async function shutdown() {
     if (stopping) return;
     stopping = true;
     jobs.forEach(job => job.stop());
-    running.forEach(entry => { try { entry.bot.stop(); } catch { /* Not yet polling. */ } });
+    try { running?.bot.stop(); } catch { /* Not yet polling. */ }
     server.close();
     await mongoose.disconnect();
   }

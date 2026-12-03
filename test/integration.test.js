@@ -7,6 +7,8 @@ const MongoStore = require('connect-mongo');
 const { mongoose } = require('../lib/db');
 const Model = require('../model/SentencesModel');
 const service = require('../service/SentencesService');
+const preferences = require('../service/BotPreferenceService');
+const PreferenceModel = require('../model/BotPreferenceModel');
 const { createApp } = require('../app');
 const { hashPassword, verifyPassword, adminSettings } = require('../lib/auth');
 const { parseBulk, getPair } = require('../lib/phrases');
@@ -20,7 +22,7 @@ before(async () => {
   auth = { username: 'admin', passwordHash: await hashPassword('test-password-long-enough'), secret: 'a-test-only-secret-that-is-more-than-32-characters' };
   store = MongoStore.create({ client: mongoose.connection.getClient(), dbName: mongoose.connection.name, collectionName: 'admin_sessions' });
 }, { timeout: 25000 });
-beforeEach(async () => { await Model.deleteMany({}); });
+beforeEach(async () => { await Model.deleteMany({}); await PreferenceModel.deleteMany({}); });
 after(async () => { await database?.close(); });
 const token = response => {
   const match = response.text.match(/name="_csrf" value="([a-f0-9]+)"/);
@@ -174,10 +176,15 @@ function context(text, from = 42) {
   return { chat: { id: 10 }, from: { id: from }, message: { text }, replies, edited, answered,
     async reply(text, options) { replies.push({ text, options }); }, async editMessageText(text) { edited.push(text); }, async answerCbQuery(text) { answered.push(text); } };
 }
-test('bots can be disabled, tokens are independent, and writes require admin', async () => {
-  assert.equal(botSettings({ BOTS_ENABLED: 'false', MBOT_TOKEN: 'token' }).length, 0);
-  assert.throws(() => botSettings({ MBOT_TOKEN: 'same', DUTCH_BOT_TOKEN: 'same' }));
-  const fake = fakeBot(); createBot({ pair: 'nl-en', token: 'test', adminId: '42' }, { bot: fake.bot });
+test('only the main bot token is used, and writes require admin', async () => {
+  assert.equal(botSettings({ BOTS_ENABLED: 'false', MBOT_TOKEN: 'token' }), null);
+  assert.equal(botSettings({ DUTCH_BOT_TOKEN: 'unused' }), null);
+  const config = botSettings({ MBOT_TOKEN: 'main', DUTCH_BOT_TOKEN: 'unused', GERMAN_BOT_TOKEN: 'unused' });
+  assert.equal(config.token, 'main');
+  assert.equal(config.scheduledPair, 'en-id');
+  assert.throws(() => botSettings({ MBOT_TOKEN: 'main', SCHEDULED_LANGUAGE: 'invalid' }));
+  await preferences.setLanguage(42, 'nl-en');
+  const fake = fakeBot(); createBot({ token: 'test', adminId: '42' }, { bot: fake.bot });
   const denied = context('/bulk\nHoi - Hi', 99); await fake.commands.get('bulk')(denied);
   assert.equal(await Model.countDocuments(), 0); assert.match(denied.replies[0].text, /Only the admin/);
   await fake.commands.get('add')(context('/add@development_bot Hoi - Hi'));
@@ -188,8 +195,9 @@ test('bots can be disabled, tokens are independent, and writes require admin', a
 test('quiz callbacks are short, language-scoped, checked and consumed once', async t => {
   t.mock.method(Math, 'random', () => 0.8);
   await seed('nl-en'); await service.addNewSentence({ phrase: 'Guten Morgen', meaning: 'German only' }, 'de-en');
-  const fake = fakeBot(); const runtime = createBot({ pair: 'nl-en', token: 'test' }, { bot: fake.bot });
-  await runtime.sendQuiz(10);
+  await preferences.setLanguage(42, 'nl-en');
+  const fake = fakeBot(); const runtime = createBot({ token: 'test' }, { bot: fake.bot });
+  await runtime.sendQuiz(10, { userId: 42 });
   const quiz = fake.sent[0]; assert.match(quiz.text, /English meaning/);
   const buttons = quiz.options.reply_markup.inline_keyboard.flat();
   assert.equal(buttons.length, 4); assert.ok(buttons.every(button => Buffer.byteLength(button.callback_data) <= 64));
@@ -206,13 +214,15 @@ test('reverse quizzes use source-language answers for every pair', async t => {
   t.mock.method(Math, 'random', () => 0.2);
   for (const pair of ['en-id', 'nl-en', 'de-en']) {
     await seed(pair); const fake = fakeBot();
-    await createBot({ pair, token: 'test' }, { bot: fake.bot }).sendQuiz(10);
+    await preferences.setLanguage(42, pair);
+    await createBot({ token: 'test' }, { bot: fake.bot }).sendQuiz(10, { userId: 42 });
     assert.match(fake.sent[0].text, new RegExp(getPair(pair).source + ' translation'));
     assert.ok(fake.sent[0].options.reply_markup.inline_keyboard.flat().every(button => ['Goedemorgen', 'Dank je wel', 'Tot ziens', 'Hoe gaat het?'].includes(button.text)));
   }
 });
 test('empty and small bot libraries respond gracefully', async () => {
-  const fake = fakeBot(); const runtime = createBot({ pair: 'de-en', token: 'test' }, { bot: fake.bot });
+  await preferences.setLanguage(10, 'de-en');
+  const fake = fakeBot(); const runtime = createBot({ token: 'test' }, { bot: fake.bot });
   await runtime.sendQuiz(10); assert.match(fake.sent[0].text, /empty/);
   await service.addNewSentence({ phrase: 'Guten Tag', meaning: 'Hello' }, 'de-en');
   await runtime.sendQuiz(10); assert.match(fake.sent[1].text, /at least two/);
@@ -221,7 +231,8 @@ test('fillblank supports Unicode, retries, reveal and per-user state', async t =
   t.mock.method(Math, 'random', () => 0);
   for (const pair of ['en-id', 'nl-en', 'de-en']) {
     await service.addNewSentence({ phrase: 'Überraschung', meaning: 'Surprise' }, pair);
-    const fake = fakeBot(); createBot({ pair, token: 'test' }, { bot: fake.bot });
+    await preferences.setLanguage(42, pair);
+    const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
     const start = context('/fillblank'); await fake.commands.get('fillblank')(start);
     const data = start.replies[0].options.reply_markup.inline_keyboard[0][0].callback_data;
     const other = context('', 99); other.callbackQuery = { data }; await fake.handlers.get('callback_query')(other); assert.match(other.answered[0], /another learner/);
@@ -264,4 +275,98 @@ test('admin setup preserves configuration, hashes passwords and can cancel repla
     assert.match(changed, /ADMIN_USERNAME="new-owner"/);
     assert.notEqual(changed.match(/SESSION_SECRET="([^"]+)"/)[1], text.match(/SESSION_SECRET="([^"]+)"/)[1]);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test('start and language commands display all pairs with the current selection', async () => {
+  const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+  for (const command of ['start', 'language']) {
+    const ctx = context('/' + command);
+    await fake.commands.get(command)(ctx);
+    assert.match(ctx.replies[0].text, /Current: English → Indonesian/);
+    const buttons = ctx.replies[0].options.reply_markup.inline_keyboard.flat();
+    assert.equal(buttons.length, 3);
+    assert.deepEqual(buttons.map(button => button.callback_data), ['language:42:en-id', 'language:42:nl-en', 'language:42:de-en']);
+  }
+});
+async function chooseLanguage(fake, userId, pair) {
+  const ctx = context('', userId);
+  ctx.callbackQuery = { data: `language:${userId}:${pair}` };
+  await fake.handlers.get('callback_query')(ctx);
+  return ctx;
+}
+test('language selection is personal, persistent, and cannot be changed by another learner', async () => {
+  const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+  const chosen = await chooseLanguage(fake, 42, 'nl-en');
+  assert.match(chosen.edited[0], /Dutch → English/);
+  assert.equal((await preferences.getLanguage(42)).id, 'nl-en');
+  assert.equal((await preferences.getLanguage(99)).id, 'en-id');
+  const forged = context('', 99); forged.callbackQuery = { data: 'language:42:de-en' };
+  await fake.handlers.get('callback_query')(forged);
+  assert.match(forged.answered[0], /your own language/);
+  assert.equal((await preferences.getLanguage(42)).id, 'nl-en');
+  const invalid = await chooseLanguage(fake, 42, 'invalid');
+  assert.match(invalid.answered[0], /unavailable/);
+  assert.equal((await preferences.getLanguage(42)).id, 'nl-en');
+  const restarted = fakeBot(); createBot({ token: 'test' }, { bot: restarted.bot });
+  const ctx = context('/start'); await restarted.commands.get('start')(ctx);
+  assert.match(ctx.replies[0].text, /Current: Dutch → English/);
+  assert.equal((await PreferenceModel.findById('42').lean()).pair, 'nl-en');
+});
+test('two learners in one chat get their own language for quizzes and blanks', async t => {
+  t.mock.method(Math, 'random', () => 0.2);
+  await seed('nl-en'); await seed('de-en');
+  const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+  await chooseLanguage(fake, 42, 'nl-en'); await chooseLanguage(fake, 99, 'de-en');
+  for (const [user, language] of [[42, 'Dutch'], [99, 'German']]) {
+    const quiz = context('/quiz', user); quiz.chat.id = -10;
+    await fake.commands.get('quiz')(quiz);
+    const row = fake.sent.at(-1);
+    assert.match(row.text, new RegExp(language + ' translation'));
+    const button = row.options.reply_markup.inline_keyboard[0][0];
+    const wrongOwner = context('', user === 42 ? 99 : 42); wrongOwner.chat.id = -10;
+    wrongOwner.callbackQuery = { data: button.callback_data, message: { message_id: fake.sent.length } };
+    await fake.handlers.get('callback_query')(wrongOwner);
+    assert.match(wrongOwner.answered[0], /another learner/);
+    const blank = context('/fillblank', user); blank.chat.id = -10;
+    await fake.commands.get('fillblank')(blank);
+    assert.match(blank.replies[0].text, new RegExp('missing ' + language + ' word'));
+  }
+});
+test('switching languages cancels only that learner’s unfinished questions', async () => {
+  await seed('nl-en'); await seed('de-en');
+  const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+  await chooseLanguage(fake, 42, 'nl-en'); await chooseLanguage(fake, 99, 'de-en');
+  await fake.commands.get('quiz')(context('/quiz', 42));
+  const oldQuizData = fake.sent[0].options.reply_markup.inline_keyboard[0][0].callback_data;
+  const blank = context('/fillblank', 42); await fake.commands.get('fillblank')(blank);
+  const oldBlankData = blank.replies[0].options.reply_markup.inline_keyboard[0][0].callback_data;
+  const otherBlank = context('/fillblank', 99); await fake.commands.get('fillblank')(otherBlank);
+  await chooseLanguage(fake, 42, 'de-en');
+  const oldQuiz = context('', 42); oldQuiz.callbackQuery = { data: oldQuizData, message: { message_id: 1 } };
+  await fake.handlers.get('callback_query')(oldQuiz); assert.match(oldQuiz.answered[0], /expired/);
+  const oldBlank = context('', 42); oldBlank.callbackQuery = { data: oldBlankData };
+  await fake.handlers.get('callback_query')(oldBlank); assert.match(oldBlank.answered[0], /expired/);
+  const otherReveal = context('', 99); otherReveal.callbackQuery = { data: otherBlank.replies[0].options.reply_markup.inline_keyboard[0][0].callback_data };
+  await fake.handlers.get('callback_query')(otherReveal); assert.match(otherReveal.edited[0], /missing word was/);
+  const restartedBlank = context('/fillblank', 42); await fake.commands.get('fillblank')(restartedBlank);
+  assert.match(restartedBlank.replies[0].text, /missing German word/);
+});
+test('admin writes use the selected language, including after switching', async () => {
+  const fake = fakeBot(); createBot({ token: 'test', adminId: '42' }, { bot: fake.bot });
+  await chooseLanguage(fake, 42, 'nl-en');
+  await fake.commands.get('add')(context('/add Hoi - Hi'));
+  await chooseLanguage(fake, 42, 'de-en');
+  await fake.commands.get('bulk')(context('/bulk\nHallo - Hello\nDanke - Thank you'));
+  assert.equal(await Model.countDocuments({ phraseLanguage: 'nl' }), 1);
+  assert.equal(await Model.countDocuments({ phraseLanguage: 'de' }), 2);
+});
+test('scheduled private quizzes use saved preferences and group quizzes use the configured pair', async t => {
+  t.mock.method(Math, 'random', () => 0.2);
+  await seed('en-id'); await seed('nl-en'); await seed('de-en');
+  await preferences.setLanguage(42, 'nl-en');
+  const fake = fakeBot(); const runtime = createBot({ token: 'test', scheduledPair: 'de-en' }, { bot: fake.bot });
+  await runtime.sendQuiz(42); assert.match(fake.sent[0].text, /Dutch translation/);
+  await runtime.sendQuiz(-10); assert.match(fake.sent[1].text, /German translation/);
+  await runtime.sendQuiz(99); assert.match(fake.sent[2].text, /English translation/);
 });

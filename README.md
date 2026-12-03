@@ -1,14 +1,14 @@
 # nyegerake-api
 
 A multilingual Telegram quiz service with a mobile-first private admin website.
-One Express application and MongoDB database support three independent phrase
-libraries and Telegram bots:
+One Express application and MongoDB database support three phrase libraries
+and one Telegram bot with a personal language picker:
 
 | Library | Phrase language | Meaning language |
 | --- | --- | --- |
-| Existing bot | English | Indonesian |
-| Dutch bot | Dutch | English |
-| German bot | German | English |
+| English → Indonesian | English | Indonesian |
+| Dutch → English | Dutch | English |
+| German → English | German | English |
 
 ## Local setup
 
@@ -45,7 +45,7 @@ Use `npm run dev` for automatic server restarts when source files change.
 Startup waits for MongoDB and the phrase index before accepting requests.
 
 Set `BOTS_ENABLED=false` in `.env` when developing only the website. Otherwise,
-any configured bot token starts Telegram polling immediately. Use separate
+the configured `MBOT_TOKEN` starts Telegram polling immediately. Use separate
 development tokens to avoid conflicting with a deployed bot using the same token.
 
 To open the admin on your phone, connect the phone to the same Wi-Fi network and
@@ -86,7 +86,7 @@ Login uses a server-verified password hash, session-ID rotation, MongoDB-backed
 sessions with a 12-hour expiration, HttpOnly/SameSite cookies, CSRF tokens, and
 rate limiting of failed login attempts (10 per IP per 15 minutes). Admin HTML is
 not cached. All management routes require an authenticated session. No default
-admin password is shipped; an unconfigured admin returns 503, while bots and the
+admin password is shipped; an unconfigured admin returns 503, while the bot and the
 public API remain available. Partial/invalid credential settings fail startup.
 
 For production:
@@ -103,40 +103,62 @@ For production:
 `npm run admin:password` is also available if you want to generate a password hash
 without modifying `.env`. Changing `.env` requires restarting the application.
 
-## Telegram bots
+## Telegram bot
 
-Every bot is optional and uses only its own language library. Configure a distinct
-token for each enabled bot:
+Use one Telegram bot for every language library. Set `MBOT_TOKEN` to that bot's
+BotFather token and `BOTS_ENABLED=true`, then restart the service. Additional
+`DUTCH_BOT_TOKEN` / `GERMAN_BOT_TOKEN` and their chat/schedule settings are no longer
+used; existing phrase records do not need any changes for this switch.
 
-| Pair | Token | Scheduled chat | Cron expression |
-| --- | --- | --- | --- |
-| English → Indonesian | `MBOT_TOKEN` | `SCHEDULED_CHAT_ID` | `QUIZ_SCHEDULE` |
-| Dutch → English | `DUTCH_BOT_TOKEN` | `DUTCH_CHAT_ID` | `DUTCH_QUIZ_SCHEDULE` |
-| German → English | `GERMAN_BOT_TOKEN` | `GERMAN_CHAT_ID` | `GERMAN_QUIZ_SCHEDULE` |
+In Telegram, send `/start` or `/language` and tap a language pair:
 
-A missing chat ID disables scheduled sends for that bot. The default schedule is
-`0 21 * * *` in `QUIZ_TIMEZONE` (defaults to `Asia/Jakarta`); set an explicit timezone
-when migrating an installation that previously relied on the server timezone.
-Schedules are configured via environment variables, not the admin website.
-`ADMIN_SENDER_ID` is the Telegram user ID allowed to write through all bots.
+- English → Indonesian
+- Dutch → English
+- German → English
+
+Each learner's selection is stored in MongoDB by Telegram user ID, persists across
+service restarts, and applies in every chat. New users default to English →
+Indonesian. A learner's choice does not change anyone else's, including in group
+chats. Picker buttons can only be used by the person who requested the picker.
+Switching languages clears that learner's unfinished questions; another learner's
+questions are preserved. The website continues to manage the three libraries
+separately.
 
 Commands:
 
-- `/start`: show the bot's language and commands.
-- `/quiz`: random multiple-choice quiz in either translation direction. Distractors
-  come from the same language pair and have distinct answer text. Four choices
-  are shown when available, fewer for small libraries; at least two distinct
-  answers are needed.
+- `/start`: show the current language and language picker.
+- `/language`: switch the language used for new questions.
+- `/quiz`: random multiple-choice quiz in either translation direction using the
+  learner's selected library. Distractors use the same pair and distinct answer
+  text. Four choices are shown when available, fewer for small libraries; at
+  least two distinct answers are needed. A quiz requested by a learner can only
+  be answered by that learner, including in groups.
 - `/fillblank`: find the missing word, with meaning as a hint. Incorrect attempts
   can be retried; the learner can reveal the answer. Pending answers are scoped
   to the learner and chat. Word selection supports all three source languages.
-- `/add Phrase - Meaning`: add one phrase (admin only).
-- `/bulk` followed by `Phrase - Meaning` lines: add several phrases (admin only).
+- `/add Phrase - Meaning`: add one phrase to the admin's selected language pair
+  (admin only).
+- `/bulk` followed by `Phrase - Meaning` lines: add several phrases to the admin's
+  selected pair (admin only).
+
+Set `ADMIN_SENDER_ID` to the Telegram user ID allowed to write through the bot.
+
+Scheduled sends use `SCHEDULED_CHAT_ID`, `QUIZ_SCHEDULE` (default `0 21 * * *`),
+and `QUIZ_TIMEZONE` (default `Asia/Jakarta`). A missing chat ID disables scheduled
+sends. For a private chat, the scheduled quiz follows the recipient's saved
+language (default English → Indonesian). For a group, set `SCHEDULED_LANGUAGE` to
+`en-id`, `nl-en`, or `de-en`; the default is `en-id`. This shared group quiz can be
+answered by any member and does not change personal preferences. The service
+still sends to only the configured destination; choosing a language does not
+subscribe users to daily messages. Schedules are configured in `.env`, not the
+admin website. Set an explicit timezone when moving an installation that
+previously relied on the server timezone.
 
 Quiz callbacks use short random IDs rather than answer text, so long phrases and
 Telegram callback limits do not conflict. Active quiz state is bounded, expires
 in 24 hours and resets on restart. Older buttons then ask the user to start a new
-quiz. See [BotFather setup](docs/botfather-commands.md).
+quiz; saved language preferences remain available. See
+[BotFather setup](docs/botfather-commands.md).
 
 ## Existing data and migration
 
@@ -220,8 +242,8 @@ routes/admin.js            Login and protected phrase management
 views/admin/               EJS pages and shared partials
 public/admin/              Responsive CSS, JavaScript and brand mark
 lib/                       Configuration, database, auth and phrase validation
-model/SentencesModel.js    Phrase schema and per-language unique index
-service/                   Shared phrase operations and configurable bot factory
+model/                     Phrase schema and persisted bot language preferences
+service/                   Phrase operations, language preferences and bot factory
 scripts/                   Admin setup, migration and browser checks
 test/                      Integration coverage
 support/                   Isolated test database helper
