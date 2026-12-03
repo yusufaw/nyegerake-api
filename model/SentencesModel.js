@@ -3,7 +3,7 @@ const schema = new mongoose.Schema({
   phrase: { type: String, required: true, maxlength: 500 },
   meaning: { type: String, maxlength: 500 },
   phraseLanguage: { type: String, enum: ['en', 'nl', 'de'] },
-  meaningLanguage: { type: String, enum: ['en', 'id'] },
+  meaningLanguage: { type: String, enum: ['en', 'id', 'de'] },
   phraseKey: String,
   indonesian: String,
   created_at: { type: Date, default: Date.now },

@@ -1,7 +1,7 @@
 # nyegerake-api
 
 A multilingual Telegram quiz service with a mobile-first private admin website.
-One Express application and MongoDB database support three phrase libraries
+One Express application and MongoDB database support four phrase libraries
 and one Telegram bot with a personal language picker:
 
 | Library | Phrase language | Meaning language |
@@ -9,6 +9,7 @@ and one Telegram bot with a personal language picker:
 | English → Indonesian | English | Indonesian |
 | Dutch → English | Dutch | English |
 | German → English | German | English |
+| Dutch → German | Dutch | German |
 
 ## Local setup
 
@@ -115,13 +116,14 @@ In Telegram, send `/start` or `/language` and tap a language pair:
 - English → Indonesian
 - Dutch → English
 - German → English
+- Dutch → German
 
 Each learner's selection is stored in MongoDB by Telegram user ID, persists across
 service restarts, and applies in every chat. New users default to English →
 Indonesian. A learner's choice does not change anyone else's, including in group
 chats. Picker buttons can only be used by the person who requested the picker.
 Switching languages clears that learner's unfinished questions; another learner's
-questions are preserved. The website continues to manage the three libraries
+questions are preserved. The website continues to manage the four libraries
 separately.
 
 Commands:
@@ -149,7 +151,7 @@ Scheduled sends use `SCHEDULED_CHAT_ID`, `QUIZ_SCHEDULE` (default `0 21 * * *`),
 and `QUIZ_TIMEZONE` (default `Asia/Jakarta`). A missing chat ID disables scheduled
 sends. For a private chat, the scheduled quiz follows the recipient's saved
 language (default English → Indonesian). For a group, set `SCHEDULED_LANGUAGE` to
-`en-id`, `nl-en`, or `de-en`; the default is `en-id`. This shared group quiz can be
+`en-id`, `nl-en`, `de-en`, or `nl-de`; the default is `en-id`. This shared group quiz can be
 answered by any member and does not change personal preferences. The service
 still sends to only the configured destination; choosing a language does not
 subscribe users to daily messages. Schedules are configured in `.env`, not the

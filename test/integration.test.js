@@ -105,6 +105,28 @@ test('mobile forms add, retain invalid input, edit, confirm deletion, and isolat
   await agent.post(`/admin/${entry.id}/delete`).type('form').send({ _csrf: csrf, pair: 'nl-en' }).expect(303);
   assert.equal(await Model.countDocuments(), 0);
 });
+test('Dutch–German library supports admin entry, bulk import, editing and deletion', async () => {
+  const agent = client(); const dashboard = await login(agent); const csrf = token(dashboard);
+  const pair = 'nl-de', phrase = 'Goedemorgen', meaning = 'Guten Morgen';
+  assert.ok(dashboard.text.includes(`/admin?pair=${pair}`));
+  const form = await agent.get(`/admin/new?pair=${pair}`).expect(200);
+  assert.ok(form.text.includes(`placeholder="e.g. ${phrase}"`));
+  assert.ok(form.text.includes(`placeholder="e.g. ${meaning}"`));
+  const bulk = await agent.get(`/admin/bulk?pair=${pair}`).expect(200);
+  assert.ok(bulk.text.includes(`${phrase} - ${meaning}`));
+  await agent.post('/admin/new').type('form').send({ _csrf: csrf, pair, phrase, meaning }).expect(303);
+  const entry = (await service.listSentences(pair)).entries[0];
+  await agent.get(`/admin/${entry._id}/edit?pair=${pair}`).expect(200);
+  await agent.get(`/admin/${entry._id}/edit?pair=nl-en`).expect(404);
+  await agent.post(`/admin/${entry._id}/edit`).type('form').send({ _csrf: csrf, pair, phrase, meaning: `${meaning}!` }).expect(303);
+  assert.equal((await service.getById(String(entry._id), pair)).meaning, `${meaning}!`);
+  const text = 'Dank je wel - Vielen Dank';
+  await agent.post('/admin/bulk/preview').type('form').send({ _csrf: csrf, pair, text }).expect(200);
+  await agent.post('/admin/bulk/save').type('form').send({ _csrf: csrf, pair, text }).expect(303);
+  assert.equal((await service.listSentences(pair)).total, 2);
+  await agent.post(`/admin/${entry._id}/delete`).type('form').send({ _csrf: csrf, pair }).expect(303);
+  assert.equal((await service.listSentences(pair)).total, 1);
+});
 test('bulk preview validates every line, edits original text, and saves only on confirmation', async () => {
   const agent = client(); const dashboard = await login(agent); const csrf = token(dashboard);
   await agent.post('/admin/bulk/preview').type('form').send({ _csrf: csrf, pair: 'de-en', text: 'Guten Morgen - Good morning\nBad line' }).expect(400);
@@ -122,17 +144,18 @@ test('bulk preview validates every line, edits original text, and saves only on 
   assert.throws(() => parseBulk('a - b\n'.repeat(101), 'nl-en'), /100/);
 });
 test('all language libraries isolate sampling, distractors, counts and search', async () => {
-  await seed('en-id'); await seed('nl-en'); await seed('de-en');
+  for (const pair of ['en-id', 'nl-en', 'de-en', 'nl-de']) await seed(pair);
   const listing = await service.listSentences('nl-en', 'Goedemorgen');
   assert.equal(listing.total, 1);
   assert.equal((await service.listSentences('nl-en', '.*')).total, 0);
-  for (const pair of ['en-id', 'nl-en', 'de-en']) {
+  for (const pair of ['en-id', 'nl-en', 'de-en', 'nl-de']) {
     const [row] = await service.getOneSentence(pair);
     assert.equal(row.phraseLanguage, getPair(pair).phraseLanguage);
+    assert.equal(row.meaningLanguage, getPair(pair).meaningLanguage);
     for (const field of ['meaning', 'phrase']) {
       const alternatives = await service.getSentencesExcept(row, pair, field);
       assert.equal(alternatives.length, 3);
-      assert.ok(alternatives.every(item => item.phraseLanguage === row.phraseLanguage && String(item._id) !== String(row._id)));
+      assert.ok(alternatives.every(item => item.phraseLanguage === row.phraseLanguage && item.meaningLanguage === row.meaningLanguage && String(item._id) !== String(row._id)));
     }
   }
 });
@@ -210,7 +233,7 @@ test('quiz callbacks are short, language-scoped, checked and consumed once', asy
 });
 test('reverse quizzes use source-language answers for every pair', async t => {
   t.mock.method(Math, 'random', () => 0.2);
-  for (const pair of ['en-id', 'nl-en', 'de-en']) {
+  for (const pair of ['en-id', 'nl-en', 'de-en', 'nl-de']) {
     await seed(pair); const fake = fakeBot();
     await preferences.setLanguage(42, pair);
     await createBot({ token: 'test' }, { bot: fake.bot }).sendQuiz(10, { userId: 42 });
@@ -251,7 +274,7 @@ test('empty and small bot libraries respond gracefully', async () => {
 });
 test('fillblank supports Unicode, retries, reveal and per-user state', async t => {
   t.mock.method(Math, 'random', () => 0);
-  for (const pair of ['en-id', 'nl-en', 'de-en']) {
+  for (const pair of ['en-id', 'nl-en', 'de-en', 'nl-de']) {
     await service.addNewSentence({ phrase: 'Überraschung', meaning: 'Surprise' }, pair);
     await preferences.setLanguage(42, pair);
     const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
@@ -307,8 +330,8 @@ test('start and language commands display all pairs with the current selection',
     await fake.commands.get(command)(ctx);
     assert.match(plainTelegramText(ctx.replies[0].text), /Current: 🇬🇧 English → 🇮🇩 Indonesian/);
     const buttons = ctx.replies[0].options.reply_markup.inline_keyboard.flat();
-    assert.equal(buttons.length, 3);
-    assert.deepEqual(buttons.map(button => button.callback_data), ['language:42:en-id', 'language:42:nl-en', 'language:42:de-en']);
+    assert.equal(buttons.length, 4);
+    assert.deepEqual(buttons.map(button => button.callback_data), ['language:42:en-id', 'language:42:nl-en', 'language:42:de-en', 'language:42:nl-de']);
   }
 });
 async function chooseLanguage(fake, userId, pair) {
@@ -392,7 +415,7 @@ test('removed phrase-entry commands cannot write through Telegram', async () => 
 });
 test('scheduled private quizzes use saved preferences and group quizzes use the configured pair', async t => {
   t.mock.method(Math, 'random', () => 0.2);
-  await seed('en-id'); await seed('nl-en'); await seed('de-en');
+  for (const pair of ['en-id', 'nl-en', 'de-en', 'nl-de']) await seed(pair);
   await preferences.setLanguage(42, 'nl-en');
   const fake = fakeBot(); const runtime = createBot({ token: 'test', scheduledPair: 'de-en' }, { bot: fake.bot });
   await runtime.sendQuiz(42); assert.match(fake.sent[0].text, /Dutch translation/);
