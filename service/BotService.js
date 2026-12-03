@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const defaultService = require('./SentencesService');
 const defaultPreferences = require('./BotPreferenceService');
 const { PAIRS, getPair } = require('../lib/phrases');
+const { FLAGS, HTML, escapeHtml, languageRoute, formatPhrase } = require('../lib/botFormatting');
 const { shuffle } = require('../utils/ArrayUtils');
 const compliments = require('../compliments.json');
 const STOPWORDS = {
@@ -24,7 +25,6 @@ function createBot(config, { service = defaultService, preferences = defaultPref
   const blanks = new Map();
   const latestBlank = new Map();
   const ownerKey = ctx => `${ctx.chat.id}:${ctx.from.id}`;
-  const sayPhrase = row => `${row.phrase}\n\n${row.meaning}`;
   const compliment = () => Array.isArray(compliments) && compliments.length ? compliments[Math.floor(Math.random() * compliments.length)] : 'Great job!';
   function remember(map, value) {
     const now = Date.now();
@@ -39,7 +39,7 @@ function createBot(config, { service = defaultService, preferences = defaultPref
     if (!row || row.expires <= Date.now()) { map.delete(token); return null; }
     return row;
   }
-  const revealOptions = token => ({ reply_markup: { inline_keyboard: [[{ text: 'Reveal answer', callback_data: `blank:${token}` }]] } });
+  const revealOptions = token => ({ ...HTML, reply_markup: { inline_keyboard: [[{ text: 'Reveal answer', callback_data: `blank:${token}` }]] } });
   async function sendQuiz(chatId, { userId } = {}) {
     // Private scheduled messages follow the recipient's selection. Shared
     // scheduled group quizzes use the configured pair, never another user's.
@@ -54,20 +54,23 @@ function createBot(config, { service = defaultService, preferences = defaultPref
     const alternatives = await service.getSentencesExcept(row, pair.id, field);
     if (!alternatives.length) return bot.telegram.sendMessage(chatId, 'This library needs at least two phrases with different meanings for a multiple-choice quiz. You can try /fillblank now.');
     const choices = shuffle([row, ...alternatives]);
+    const labels = ['A', 'B', 'C', 'D'];
+    const optionsText = choices.map((choice, index) => `<b>${labels[index]}.</b> ${escapeHtml(choice[field])}`).join('\n\n');
     const token = remember(quizzes, { row, pair: pair.id, userId: ownerId === null ? null : String(ownerId), correct: choices.findIndex(choice => String(choice._id) === String(row._id)), chatId });
     try {
       const message = await bot.telegram.sendMessage(chatId,
-        `${reverse ? `What's the ${pair.source} translation?` : `What's the ${pair.target} meaning?`}\n\n${reverse ? row.meaning : row.phrase}`,
-        { reply_markup: { inline_keyboard: choices.map((choice, index) => [{ text: choice[field], callback_data: `quiz:${token}:${index}` }]) } });
+        `🧠 <b>${reverse ? `What's the ${pair.source} translation?` : `What's the ${pair.target} meaning?`}</b>\n${languageRoute(pair, reverse)}\n\n<b>${escapeHtml(reverse ? row.meaning : row.phrase)}</b>\n\n${optionsText}\n\n<i>Tap a letter below to answer.</i>`,
+        { ...HTML, reply_markup: { inline_keyboard: [choices.map((choice, index) => ({ text: labels[index], callback_data: `quiz:${token}:${index}` }))] } });
       quizzes.get(token).messageId = message.message_id;
       return message;
     } catch (error) { quizzes.delete(token); throw error; }
   }
   async function showLanguages(ctx) {
     const current = await preferences.getLanguage(ctx.from.id);
-    return ctx.reply(`Choose the language you want to practise.\n\nCurrent: ${current.label}\nYour choice applies to your quizzes in every chat.\n\n/quiz — Multiple choice in both directions\n/fillblank — Find the missing word\n/language — Switch languages`, {
+    return ctx.reply(`🌍 <b>Choose your language</b>\n\n<b>Current:</b> ${languageRoute(current)}\n<i>Your choice applies to your quizzes in every chat.</i>\n\n<b>Ready to practise?</b>\n/quiz — Multiple choice\n/fillblank — Find the missing word\n/language — Switch languages`, {
+      ...HTML,
       reply_markup: { inline_keyboard: PAIRS.map(pair => [{
-        text: `${pair.id === current.id ? '✓ ' : ''}${pair.label}`,
+        text: `${pair.id === current.id ? '✓ ' : ''}${languageRoute(pair)}`,
         callback_data: `language:${ctx.from.id}:${pair.id}`
       }]) }
     });
@@ -87,7 +90,7 @@ function createBot(config, { service = defaultService, preferences = defaultPref
     // Bound per-user pointers along with the expiring question cache.
     for (const [owner, value] of latestBlank) if (!blanks.has(value)) latestBlank.delete(owner);
     latestBlank.set(key, token);
-    return ctx.reply(`Fill in the missing ${pair.source} word!\n\n${blank.blanked}\n\n${row.meaning}`, revealOptions(token));
+    return ctx.reply(`✏️ <b>Fill in the missing ${pair.source} word!</b>\n${languageRoute(pair)}\n\n${FLAGS[pair.phraseLanguage]} <b>${escapeHtml(blank.blanked)}</b>\n\n${FLAGS[pair.meaningLanguage]} <i>${escapeHtml(row.meaning)}</i>\n\n<i>Type the missing word, or tap Reveal answer.</i>`, revealOptions(token));
   });
   bot.on('text', async ctx => {
     if (ctx.message.text.startsWith('/')) return;
@@ -99,9 +102,9 @@ function createBot(config, { service = defaultService, preferences = defaultPref
       blanks.delete(token); latestBlank.delete(key);
       return ctx.reply('Your language has changed. Start a new question with /fillblank.');
     }
-    if (normalize(ctx.message.text) !== normalize(pending.answer)) return ctx.reply('Not quite. Try again!', revealOptions(token));
+    if (normalize(ctx.message.text) !== normalize(pending.answer)) return ctx.reply('💭 <b>Not quite. Try again!</b>\n<i>You can also reveal the answer below.</i>', revealOptions(token));
     blanks.delete(token); latestBlank.delete(key);
-    return ctx.reply(`${compliment()}\n\n${sayPhrase(pending.row)}`);
+    return ctx.reply(`✅ <b>${escapeHtml(compliment())}</b>\n\n${formatPhrase(pending.row)}`, HTML);
   });
   bot.on('callback_query', async ctx => {
     const data = ctx.callbackQuery.data || '';
@@ -118,7 +121,7 @@ function createBot(config, { service = defaultService, preferences = defaultPref
         }
       }
       await ctx.answerCbQuery(`Selected: ${pair.source}`);
-      return ctx.editMessageText(`You're now practising ${pair.label}.\n\n/quiz — Start a quiz\n/fillblank — Find the missing word\n/language — Switch languages`);
+      return ctx.editMessageText(`✅ <b>Language selected</b>\n${languageRoute(pair)}\n\n/quiz — Start a quiz\n/fillblank — Find the missing word\n/language — Switch languages`, HTML);
     }
     if (type === 'blank') {
       const pending = find(blanks, token);
@@ -129,7 +132,7 @@ function createBot(config, { service = defaultService, preferences = defaultPref
       }
       blanks.delete(token); latestBlank.delete(pending.key);
       await ctx.answerCbQuery();
-      return ctx.editMessageText(`The missing word was: ${pending.answer}\n\n${sayPhrase(pending.row)}`);
+      return ctx.editMessageText(`💡 <b>The missing word was:</b> ${escapeHtml(pending.answer)}\n\n${formatPhrase(pending.row)}`, HTML);
     }
     if (type === 'quiz') {
       const pending = find(quizzes, token);
@@ -143,7 +146,10 @@ function createBot(config, { service = defaultService, preferences = defaultPref
       }
       quizzes.delete(token);
       await ctx.answerCbQuery();
-      return ctx.editMessageText(`${Number(index) === pending.correct ? compliment() : 'Not quite. Here is the correct phrase:'}\n\n${sayPhrase(pending.row)}`);
+      const feedback = Number(index) === pending.correct
+        ? `✅ <b>${escapeHtml(compliment())}</b>`
+        : '💡 <b>Not quite. Here is the correct phrase:</b>';
+      return ctx.editMessageText(`${feedback}\n\n${formatPhrase(pending.row)}`, HTML);
     }
     return ctx.answerCbQuery('Start a fresh quiz with /quiz.');
   });

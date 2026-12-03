@@ -130,12 +130,16 @@ Commands:
 - `/language`: switch the language used for new questions.
 - `/quiz`: random multiple-choice quiz in either translation direction using the
   learner's selected library. Distractors use the same pair and distinct answer
-  text. Four choices are shown when available, fewer for small libraries; at
-  least two distinct answers are needed. A quiz requested by a learner can only
-  be answered by that learner, including in groups.
+  text. Full answers appear in the message with A/B/C/D buttons below, so long
+  answers can wrap on phones. Bold prompts and option letters, italic hints,
+  and language flags help distinguish questions from answers. Four choices are
+  shown when available, fewer for small libraries; at least two distinct answers
+  are needed. A quiz requested by a learner can only be answered by that learner,
+  including in groups.
 - `/fillblank`: find the missing word, with meaning as a hint. Incorrect attempts
   can be retried; the learner can reveal the answer. Pending answers are scoped
   to the learner and chat. Word selection supports all three source languages.
+
 Phrase entry and bulk imports are available exclusively in the web admin at
 `/admin`. The bot provides language selection and quizzes. `ADMIN_SENDER_ID` is
 no longer used. If the bot's Telegram command menu still lists the old entry

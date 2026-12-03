@@ -166,15 +166,18 @@ test('migration rejects existing duplicates before making any changes', async ()
   await assert.rejects(migrate({ apply: true }), /Duplicate records/);
   assert.equal(await Model.countDocuments({ meaning: { $exists: true } }), 0);
 });
+function plainTelegramText(text) {
+  return text.replace(/<[^>]*>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
 function fakeBot() {
   const commands = new Map(), handlers = new Map(), sent = [];
   const bot = { command(name, fn) { commands.set(name, fn); }, on(name, fn) { handlers.set(name, fn); }, catch() {}, telegram: { async sendMessage(chatId, text, options) { sent.push({ chatId, text, options }); return { message_id: sent.length }; } } };
   return { bot, commands, handlers, sent };
 }
 function context(text, from = 42) {
-  const replies = [], edited = [], answered = [];
-  return { chat: { id: 10 }, from: { id: from }, message: { text }, replies, edited, answered,
-    async reply(text, options) { replies.push({ text, options }); }, async editMessageText(text) { edited.push(text); }, async answerCbQuery(text) { answered.push(text); } };
+  const replies = [], edited = [], editedOptions = [], answered = [];
+  return { chat: { id: 10 }, from: { id: from }, message: { text }, replies, edited, editedOptions, answered,
+    async reply(text, options) { replies.push({ text, options }); }, async editMessageText(text, options) { edited.push(text); editedOptions.push(options); }, async answerCbQuery(text) { answered.push(text); } };
 }
 test('only the main bot token is used', async () => {
   assert.equal(botSettings({ BOTS_ENABLED: 'false', MBOT_TOKEN: 'token' }), null);
@@ -193,10 +196,10 @@ test('quiz callbacks are short, language-scoped, checked and consumed once', asy
   const quiz = fake.sent[0]; assert.match(quiz.text, /English meaning/);
   const buttons = quiz.options.reply_markup.inline_keyboard.flat();
   assert.equal(buttons.length, 4); assert.ok(buttons.every(button => Buffer.byteLength(button.callback_data) <= 64));
-  assert.ok(buttons.every(button => button.text !== 'German only'));
-  const source = quiz.text.split('\n\n')[1];
+  assert.ok(!quiz.text.includes('German only'));
+  const source = plainTelegramText(quiz.text).split('\n\n')[1];
   const row = await Model.findOne({ phrase: source, phraseLanguage: 'nl' });
-  const correct = buttons.find(button => button.text === row.meaning);
+  const correct = buttons.find(button => plainTelegramText(quiz.text).split('\n\n').slice(2, -1).includes(`${button.text}. ${row.meaning}`));
   const ctx = context(''); ctx.callbackQuery = { data: correct.callback_data, message: { message_id: 1 } };
   await fake.handlers.get('callback_query')(ctx);
   assert.match(ctx.edited[0], new RegExp(row.meaning));
@@ -209,7 +212,31 @@ test('reverse quizzes use source-language answers for every pair', async t => {
     await preferences.setLanguage(42, pair);
     await createBot({ token: 'test' }, { bot: fake.bot }).sendQuiz(10, { userId: 42 });
     assert.match(fake.sent[0].text, new RegExp(getPair(pair).source + ' translation'));
-    assert.ok(fake.sent[0].options.reply_markup.inline_keyboard.flat().every(button => ['Goedemorgen', 'Dank je wel', 'Tot ziens', 'Hoe gaat het?'].includes(button.text)));
+    const answers = plainTelegramText(fake.sent[0].text).split('\n\n').slice(2, -1).map(option => option.slice(3));
+    assert.equal(answers.length, 4);
+    assert.ok(answers.every(answer => ['Goedemorgen', 'Dank je wel', 'Tot ziens', 'Hoe gaat het?'].includes(answer)));
+  }
+});
+test('long quiz options remain complete in the message in both directions', async t => {
+  const entries = Array.from({ length: 4 }, (_, index) => ({
+    phrase: `${index} ${'lange Nederlandse zin '.repeat(25)}`.slice(0, 500),
+    meaning: `${index} ${'a long English translation '.repeat(25)}`.slice(0, 500)
+  }));
+  await service.addBulkSentences(entries, 'nl-en');
+  await preferences.setLanguage(42, 'nl-en');
+  for (const [random, field] of [[0.8, 'meaning'], [0.2, 'phrase']]) {
+    t.mock.method(Math, 'random', () => random);
+    const fake = fakeBot();
+    await createBot({ token: 'test' }, { bot: fake.bot }).sendQuiz(10, { userId: 42 });
+    const quiz = fake.sent[0];
+    const buttons = quiz.options.reply_markup.inline_keyboard;
+    assert.equal(buttons.length, 1);
+    assert.deepEqual(buttons[0].map(button => button.text), ['A', 'B', 'C', 'D']);
+    assert.ok(quiz.text.length <= 4096);
+    const options = plainTelegramText(quiz.text).split('\n\n').slice(2, -1);
+    assert.equal(options.length, 4);
+    for (const entry of entries) assert.ok(options.some(option => option.slice(3) === entry[field]));
+    t.mock.restoreAll();
   }
 });
 test('empty and small bot libraries respond gracefully', async () => {
@@ -275,7 +302,7 @@ test('start and language commands display all pairs with the current selection',
   for (const command of ['start', 'language']) {
     const ctx = context('/' + command);
     await fake.commands.get(command)(ctx);
-    assert.match(ctx.replies[0].text, /Current: English → Indonesian/);
+    assert.match(plainTelegramText(ctx.replies[0].text), /Current: 🇬🇧 English → 🇮🇩 Indonesian/);
     const buttons = ctx.replies[0].options.reply_markup.inline_keyboard.flat();
     assert.equal(buttons.length, 3);
     assert.deepEqual(buttons.map(button => button.callback_data), ['language:42:en-id', 'language:42:nl-en', 'language:42:de-en']);
@@ -290,7 +317,7 @@ async function chooseLanguage(fake, userId, pair) {
 test('language selection is personal, persistent, and cannot be changed by another learner', async () => {
   const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
   const chosen = await chooseLanguage(fake, 42, 'nl-en');
-  assert.match(chosen.edited[0], /Dutch → English/);
+  assert.match(plainTelegramText(chosen.edited[0]), /🇳🇱 Dutch → 🇬🇧 English/);
   assert.equal((await preferences.getLanguage(42)).id, 'nl-en');
   assert.equal((await preferences.getLanguage(99)).id, 'en-id');
   const forged = context('', 99); forged.callbackQuery = { data: 'language:42:de-en' };
@@ -302,7 +329,7 @@ test('language selection is personal, persistent, and cannot be changed by anoth
   assert.equal((await preferences.getLanguage(42)).id, 'nl-en');
   const restarted = fakeBot(); createBot({ token: 'test' }, { bot: restarted.bot });
   const ctx = context('/start'); await restarted.commands.get('start')(ctx);
-  assert.match(ctx.replies[0].text, /Current: Dutch → English/);
+  assert.match(plainTelegramText(ctx.replies[0].text), /Current: 🇳🇱 Dutch → 🇬🇧 English/);
   assert.equal((await PreferenceModel.findById('42').lean()).pair, 'nl-en');
 });
 test('two learners in one chat get their own language for quizzes and blanks', async t => {
@@ -368,4 +395,59 @@ test('scheduled private quizzes use saved preferences and group quizzes use the 
   await runtime.sendQuiz(42); assert.match(fake.sent[0].text, /Dutch translation/);
   await runtime.sendQuiz(-10); assert.match(fake.sent[1].text, /German translation/);
   await runtime.sendQuiz(99); assert.match(fake.sent[2].text, /English translation/);
+});
+
+
+test('quiz styling safely preserves authored HTML characters and answer mapping', async t => {
+  const entries = Array.from({ length: 4 }, (_, index) => ({
+    phrase: `${index} <b>Dutch & more</b>`, meaning: `${index} <i>English & more</i>`
+  }));
+  await service.addBulkSentences(entries, 'nl-en');
+  await preferences.setLanguage(42, 'nl-en');
+  for (const [random, field, route] of [[0.8, 'meaning', '🇳🇱 Dutch → 🇬🇧 English'], [0.2, 'phrase', '🇬🇧 English → 🇳🇱 Dutch']]) {
+    t.mock.method(Math, 'random', () => random);
+    const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+    await fake.commands.get('quiz')(context('/quiz'));
+    const quiz = fake.sent[0];
+    assert.equal(quiz.options.parse_mode, 'HTML');
+    assert.match(quiz.text, /<b>A\.<\/b>/);
+    assert.match(quiz.text, /&amp;/);
+    assert.ok(quiz.text.includes(route));
+    assert.match(quiz.text, /<i>Tap a letter below to answer\.<\/i>/);
+    const visible = plainTelegramText(quiz.text);
+    const prompt = visible.split('\n\n')[1];
+    const row = await Model.findOne({ [field === 'meaning' ? 'phrase' : 'meaning']: prompt });
+    const correct = quiz.options.reply_markup.inline_keyboard.flat().find(button => visible.split('\n\n').slice(2, -1).includes(`${button.text}. ${row[field]}`));
+    assert.ok(correct);
+    for (const entry of entries) assert.ok(visible.includes(entry[field]));
+    assert.ok(!quiz.text.includes('<b>Dutch & more</b>'));
+    assert.ok(!quiz.text.includes('<i>English & more</i>'));
+    const answer = context(''); answer.callbackQuery = { data: correct.callback_data, message: { message_id: 1 } };
+    await fake.handlers.get('callback_query')(answer);
+    assert.equal(answer.editedOptions[0].parse_mode, 'HTML');
+    assert.match(answer.edited[0], /^✅ <b>/);
+    assert.ok(plainTelegramText(answer.edited[0]).includes(row.phrase));
+    assert.ok(plainTelegramText(answer.edited[0]).includes(row.meaning));
+    assert.match(answer.edited[0], /&lt;b&gt;Dutch &amp; more&lt;\/b&gt;/);
+    t.mock.restoreAll();
+  }
+});
+test('fillblank hints, retries, reveal and feedback use safe HTML styling', async () => {
+  await service.addNewSentence({ phrase: 'R&D', meaning: '<research> & development' }, 'nl-en');
+  await preferences.setLanguage(42, 'nl-en');
+  const fake = fakeBot(); createBot({ token: 'test' }, { bot: fake.bot });
+  const question = context('/fillblank'); await fake.commands.get('fillblank')(question);
+  assert.equal(question.replies[0].options.parse_mode, 'HTML');
+  assert.match(question.replies[0].text, /🇳🇱 <b>___<\/b>/);
+  assert.match(question.replies[0].text, /🇬🇧 <i>&lt;research&gt; &amp; development<\/i>/);
+  const retry = context('incorrect'); await fake.handlers.get('text')(retry);
+  assert.equal(retry.replies[0].options.parse_mode, 'HTML');
+  const reveal = context(''); reveal.callbackQuery = { data: question.replies[0].options.reply_markup.inline_keyboard[0][0].callback_data };
+  await fake.handlers.get('callback_query')(reveal);
+  assert.equal(reveal.editedOptions[0].parse_mode, 'HTML');
+  assert.match(reveal.edited[0], /R&amp;D/);
+  await fake.commands.get('fillblank')(context('/fillblank'));
+  const correct = context('R&D'); await fake.handlers.get('text')(correct);
+  assert.equal(correct.replies[0].options.parse_mode, 'HTML');
+  assert.match(correct.replies[0].text, /🇳🇱 <b>R&amp;D<\/b>/);
 });
