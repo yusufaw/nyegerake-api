@@ -5,7 +5,8 @@ const helmet = require('helmet');
 const session = require('express-session');
 const createAdminRouter = require('./routes/admin');
 const defaultService = require('./service/SentencesService');
-function createApp({ service = defaultService, auth = null, sessionStore, production = false, trustProxy = false, loginLimit = 10 } = {}) {
+const { createMcpRouter } = require('./routes/mcp');
+function createApp({ service = defaultService, auth = null, sessionStore, production = false, trustProxy = false, loginLimit = 10, mcp = null } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (trustProxy) app.set('trust proxy', 1);
@@ -13,6 +14,11 @@ function createApp({ service = defaultService, auth = null, sessionStore, produc
   app.set('views', path.join(__dirname, 'views'));
   app.use(helmet({ strictTransportSecurity: production ? undefined : false, contentSecurityPolicy: { directives: { 'upgrade-insecure-requests': production ? [] : null } } }));
   app.use('/admin/assets', express.static(path.join(__dirname, 'public/admin'), { maxAge: '1h' }));
+  if (mcp) {
+    const runtime = createMcpRouter({ ...mcp, service });
+    app.use(runtime.router);
+    app.locals.closeMcp = runtime.close;
+  }
   app.get('/', (req, res) => res.type('text').send('nyegerake service is running'));
   app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'public/privacy.html')));
   app.get('/today', async (req, res, next) => {

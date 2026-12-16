@@ -15,6 +15,9 @@
   "author": "Yusuf Aji Wibowo",
   "license": "ISC",
   "dependencies": {
+    "@modelcontextprotocol/express": "2.0.2",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
     "connect-mongo": "^5.1.0",
     "dotenv": "^16.0.3",
     "ejs": "^7.0.2",
@@ -22,11 +25,14 @@
     "express-rate-limit": "^7.5.1",
     "express-session": "^1.19.0",
     "helmet": "^8.3.0",
+    "jose": "6.3.1",
     "mongoose": "^6.13.13",
     "node-cron": "^4.6.0",
-    "telegraf": "^4.11.2"
+    "telegraf": "^4.11.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
     "playwright": "^1.65.2",
     "supertest": "^7.3.2"
   },

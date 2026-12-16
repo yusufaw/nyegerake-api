@@ -142,8 +142,9 @@ Commands:
   can be retried; the learner can reveal the answer. Pending answers are scoped
   to the learner and chat. Word selection supports all three source languages.
 
-Phrase entry and bulk imports are available exclusively in the web admin at
-`/admin`. The bot provides language selection and quizzes. `ADMIN_SENDER_ID` is
+Phrase entry and bulk imports are available in the web admin at `/admin`.
+Individual entries can also be added through the optional authenticated MCP
+endpoint described below. The bot provides language selection and quizzes. `ADMIN_SENDER_ID` is
 no longer used. If the bot's Telegram command menu still lists the old entry
 commands, replace it with the list in [BotFather setup](docs/botfather-commands.md).
 
@@ -209,6 +210,21 @@ for new records and during migration for migrated records.
 - `GET /today`: random English → Indonesian phrase, preserving
   `{ "phrase": "...", "indonesian": "..." }`. Returns 404 for an empty library
   and a generic 500 response for database errors.
+
+## MCP for ChatGPT and Claude
+
+Enable an OAuth-protected remote MCP endpoint at `/mcp` to search and add phrases
+from an LLM conversation. It exposes `list_language_pairs`, `search_entries`, and
+`add_entry`, using the same validation, duplicate protection and language libraries
+as the admin website. Editing, deletion and bulk imports remain in the admin.
+
+MCP is disabled by default. Configure a public HTTPS URL, an OAuth identity
+provider and the owner's provider subject before enabling it. The app verifies
+short-lived signed API access tokens and enforces `phrases:read` / `phrases:write`;
+admin session cookies do not authorize MCP. No LLM API key is needed.
+
+See [MCP setup and connection guide](docs/mcp-setup.md) for provider requirements,
+environment settings, ChatGPT/Claude setup, smoke tests and revocation behavior.
 
 ## Verification
 
